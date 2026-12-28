@@ -41,14 +41,14 @@ async def buy(call: CallbackQuery):
     _, qty, price = call.data.split(":")
     qty, price = int(qty), int(price)
     await call.message.edit_text(
-        f"⭐ Заказ: {qty} Telegram Stars\nЦена магазина: ${price:.2f}\n\n"
+        f"⭐ Заказ: {qty} Telegram Stars\nЦена магазина: {price} ₽\n\n"
         "Заказы пока оформляются через поддержку. Автоматическая выдача будет подключена после настройки поставщика.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="💬 Оформить через поддержку", url=f"https://t.me/{SUPPORT}")],
             [InlineKeyboardButton(text="⬅️ В каталог", callback_data="catalog")]
         ]))
     if ADMIN_ID:
-        await bot.send_message(ADMIN_ID, f"🛒 Запрос заказа\nПользователь: {call.from_user.id} (@{call.from_user.username or 'нет'})\nПакет: {qty} Stars\nЦена: ${price:.2f}")
+        await bot.send_message(ADMIN_ID, f"🛒 Запрос заказа\nПользователь: {call.from_user.id} (@{call.from_user.username or 'нет'})\nПакет: {qty} Stars\nЦена: {price} ₽")
     await call.answer("Заказ сформирован")
 
 @dp.callback_query(F.data == "orders")
