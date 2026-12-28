@@ -14,7 +14,7 @@ if not TOKEN:
 
 bot = Bot(TOKEN)
 dp = Dispatcher()
-PACKAGES = [(50, 1.49), (100, 2.89), (250, 6.99), (500, 13.49), (1000, 26.49)]
+PACKAGES = [(50, 122), (100, 237), (250, 574), (500, 1107), (1000, 2173)]
 
 def main_menu():
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -30,7 +30,7 @@ async def start(message: Message):
 
 @dp.callback_query(F.data == "catalog")
 async def catalog(call: CallbackQuery):
-    rows = [[InlineKeyboardButton(text=f"⭐ {qty} Stars — ${price:.2f}", callback_data=f"buy:{qty}:{price}")]
+    rows = [[InlineKeyboardButton(text=f"⭐ {qty} Stars — {price} ₽", callback_data=f"buy:{qty}:{price}")]
             for qty, price in PACKAGES]
     rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="home")])
     await call.message.edit_text("Выбери пакет звёзд:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
@@ -39,7 +39,7 @@ async def catalog(call: CallbackQuery):
 @dp.callback_query(F.data.startswith("buy:"))
 async def buy(call: CallbackQuery):
     _, qty, price = call.data.split(":")
-    qty, price = int(qty), float(price)
+    qty, price = int(qty), int(price)
     await call.message.edit_text(
         f"⭐ Заказ: {qty} Telegram Stars\nЦена магазина: ${price:.2f}\n\n"
         "Заказы пока оформляются через поддержку. Автоматическая выдача будет подключена после настройки поставщика.",
