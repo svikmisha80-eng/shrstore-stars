@@ -3,6 +3,7 @@ import os
 import logging
 import base64
 import sqlite3
+import aiohttp
 from html import escape
 
 from aiogram import Bot, Dispatcher, F
@@ -14,6 +15,8 @@ TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 SUPPORT = os.getenv("SUPPORT_USERNAME", "SHRincko").lstrip("@")
 DATABASE_PATH = os.getenv("DATABASE_PATH", "referrals.db")
+CRYPTO_PAY_TOKEN = os.getenv("CRYPTO_PAY_TOKEN")
+CRYPTO_PAY_API = "https://pay.crypt.bot/api/"
 
 if not TOKEN:
     raise RuntimeError("Укажи BOT_TOKEN в переменных окружения")
@@ -37,6 +40,15 @@ def init_db():
         if "balance" not in columns:
             db.execute("ALTER TABLE users ADD COLUMN balance REAL NOT NULL DEFAULT 0")
         db.execute("CREATE INDEX IF NOT EXISTS idx_users_inviter ON users(inviter_id)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS payments (
+                invoice_id INTEGER PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                amount REAL NOT NULL,
+                credited INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
 
 
 def register_user(user_id: int, inviter_id: int | None = None):
@@ -83,6 +95,7 @@ def make_banner():
 def main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⭐ Купить Stars", callback_data="catalog")],
+        [InlineKeyboardButton(text="💳 Пополнить баланс", callback_data="topup")],
         [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")],
         [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{SUPPORT}")],
         [InlineKeyboardButton(text="👤 Мой профиль", callback_data="profile")]
@@ -188,6 +201,165 @@ async def profile(call: CallbackQuery):
     ])
     await call.message.edit_caption(caption=text, reply_markup=keyboard, parse_mode="HTML")
     await call.answer()
+
+
+@dp.callback_query(F.data == "topup")
+async def topup(call: CallbackQuery):
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="100 ₽", callback_data="topup:100"),
+         InlineKeyboardButton(text="250 ₽", callback_data="topup:250")],
+        [InlineKeyboardButton(text="500 ₽", callback_data="topup:500"),
+         InlineKeyboardButton(text="1000 ₽", callback_data="topup:1000")],
+        [InlineKeyboardButton(text="⬅️ В главное меню", callback_data="home")]
+    ])
+    await call.message.edit_caption(
+        caption="💳 <b>Пополнение баланса SHRstore</b>\\n\\nВыбери сумму. Счёт будет выставлен в рублях, оплатить его можно поддерживаемой криптовалютой.",
+        reply_markup=keyboard,
+        parse_mode="HTML"
+    )
+    await call.answer()
+
+
+@dp.callback_query(F.data.startswith("topup:"))
+async def create_topup_invoice(call: CallbackQuery):
+    if not CRYPTO_PAY_TOKEN:
+        await call.answer("Платёжная система пока не настроена.", show_alert=True)
+        return
+    try:
+        amount = int(call.data.split(":")[1])
+    except (ValueError, IndexError):
+        await call.answer("Некорректная сумма.", show_alert=True)
+        return
+    if amount not in (100, 250, 500, 1000):
+        await call.answer("Недопустимая сумма.", show_alert=True)
+        return
+
+    await call.answer("Создаю счёт…")
+    payload = {
+        "currency_type": "fiat",
+        "fiat": "RUB",
+        "amount": str(amount),
+        "accepted_assets": "USDT,TON",
+        "description": f"Пополнение баланса SHRstore на {amount} RUB",
+        "payload": f"shrstore:{call.from_user.id}",
+        "allow_comments": False,
+        "allow_anonymous": False,
+        "expires_in": 3600
+    }
+    try:
+        timeout = aiohttp.ClientTimeout(total=20)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                CRYPTO_PAY_API + "createInvoice",
+                json=payload,
+                headers={"Crypto-Pay-API-Token": CRYPTO_PAY_TOKEN}
+            ) as response:
+                data = await response.json()
+        if not data.get("ok"):
+            logging.error("Crypto Pay createInvoice failed: %s", data.get("error"))
+            await call.message.answer("Не удалось создать счёт. Попробуй позже или обратись в поддержку.")
+            return
+        invoice = data["result"]
+        invoice_id = int(invoice["invoice_id"])
+        pay_url = invoice.get("bot_invoice_url") or invoice.get("pay_url")
+        if not pay_url:
+            raise RuntimeError("Crypto Pay did not return invoice URL")
+        with sqlite3.connect(DATABASE_PATH) as db:
+            db.execute(
+                "INSERT OR IGNORE INTO payments (invoice_id, user_id, amount) VALUES (?, ?, ?)",
+                (invoice_id, call.from_user.id, amount)
+            )
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="💎 Оплатить счёт", url=pay_url)],
+            [InlineKeyboardButton(text="🔄 Проверить оплату", callback_data=f"checkpay:{invoice_id}")],
+            [InlineKeyboardButton(text="⬅️ К пополнению", callback_data="topup")]
+        ])
+        await call.message.edit_caption(
+            caption=f"💳 <b>Счёт на пополнение</b>\\n\\nСумма: <b>{amount} ₽</b>\\nНомер счёта: <code>{invoice_id}</code>\\n\\nПосле оплаты нажми «Проверить оплату». Баланс зачислится автоматически.",
+            reply_markup=keyboard,
+            parse_mode="HTML"
+        )
+    except Exception:
+        logging.exception("Could not create Crypto Pay invoice")
+        await call.message.answer("Ошибка при создании счёта. Попробуй ещё раз позже.")
+
+
+@dp.callback_query(F.data.startswith("checkpay:"))
+async def check_topup_payment(call: CallbackQuery):
+    if not CRYPTO_PAY_TOKEN:
+        await call.answer("Платёжная система не настроена.", show_alert=True)
+        return
+    try:
+        invoice_id = int(call.data.split(":")[1])
+    except (ValueError, IndexError):
+        await call.answer("Некорректный номер счёта.", show_alert=True)
+        return
+
+    with sqlite3.connect(DATABASE_PATH) as db:
+        row = db.execute(
+            "SELECT user_id, amount, credited FROM payments WHERE invoice_id = ?",
+            (invoice_id,)
+        ).fetchone()
+    if not row or row[0] != call.from_user.id:
+        await call.answer("Счёт не найден.", show_alert=True)
+        return
+    if row[2]:
+        await call.answer("Этот платёж уже зачислен.", show_alert=True)
+        return
+
+    try:
+        timeout = aiohttp.ClientTimeout(total=20)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(
+                CRYPTO_PAY_API + "getInvoices",
+                params={"invoice_ids": str(invoice_id)},
+                headers={"Crypto-Pay-API-Token": CRYPTO_PAY_TOKEN}
+            ) as response:
+                data = await response.json()
+        if not data.get("ok"):
+            logging.error("Crypto Pay getInvoices failed: %s", data.get("error"))
+            await call.answer("Не удалось проверить платёж. Попробуй позже.", show_alert=True)
+            return
+        invoices = data.get("result", {}).get("items", [])
+        paid = any(str(item.get("invoice_id")) == str(invoice_id) and item.get("status") == "paid"
+                   for item in invoices)
+        if not paid:
+            await call.answer("Оплата пока не найдена. Если ты уже оплатил, подожди немного.", show_alert=True)
+            return
+
+        with sqlite3.connect(DATABASE_PATH, timeout=20) as db:
+            db.execute("BEGIN IMMEDIATE")
+            payment = db.execute(
+                "SELECT user_id, amount, credited FROM payments WHERE invoice_id = ?",
+                (invoice_id,)
+            ).fetchone()
+            if payment and payment[0] == call.from_user.id and not payment[2]:
+                db.execute(
+                    "UPDATE users SET balance = balance + ? WHERE user_id = ?",
+                    (payment[1], call.from_user.id)
+                )
+                db.execute("UPDATE payments SET credited = 1 WHERE invoice_id = ?", (invoice_id,))
+                credited_amount = float(payment[1])
+            else:
+                credited_amount = 0.0
+            db.commit()
+
+        if credited_amount:
+            new_balance = user_balance(call.from_user.id)
+            await call.message.edit_caption(
+                caption=f"✅ <b>Оплата получена!</b>\\n\\nЗачислено: <b>{credited_amount:.2f} ₽</b>\\nБаланс: <b>{new_balance:.2f} ₽</b>",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="💳 Пополнить ещё", callback_data="topup")],
+                    [InlineKeyboardButton(text="⬅️ В главное меню", callback_data="home")]
+                ]),
+                parse_mode="HTML"
+            )
+            await call.answer("Баланс пополнен!")
+        else:
+            await call.answer("Этот платёж уже обработан.", show_alert=True)
+    except Exception:
+        logging.exception("Could not check Crypto Pay invoice")
+        await call.answer("Ошибка проверки оплаты. Попробуй позже.", show_alert=True)
 
 
 @dp.callback_query(F.data == "catalog")
