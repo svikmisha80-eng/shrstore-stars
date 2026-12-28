@@ -178,11 +178,8 @@ async def profile(call: CallbackQuery):
     count = referral_count(user.id)
     text = (
         "👤 <b>Мой профиль SHRstore</b>\\n\\n"
-        f"🆔 Telegram ID: <code>{user.id}</code>\\n"
-        f"👤 Имя: <b>{full_name}</b>\\n"
-        f"🔗 Username: {username}\\n"
-        f"📅 Регистрация: <b>{registered}</b>\\n"
-        f"👥 Приглашено друзей: <b>{count}</b>"
+        f"👤 <b>{full_name}</b> | 🆔 <code>{user.id}</code> | 🔗 {username} | "
+        f"📅 {registered} | 👥 {count}"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")],
