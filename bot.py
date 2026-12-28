@@ -180,8 +180,6 @@ async def profile(call: CallbackQuery):
     count = referral_count(user.id)
     text = (
         "👤 <b>Мой профиль SHRstore</b>\\n\\n"
-        f"👤 Ник: <b>{username}</b>\\n"
-        f"🆔 ID: <code>{user.id}</code>\\n"
         f"💰 Баланс: <b>{balance:.2f} ₽</b>\\n"
         f"👥 Приглашено: <b>{count}</b>"
     )
