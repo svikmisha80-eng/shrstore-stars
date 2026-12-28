@@ -11,7 +11,7 @@ from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKe
 logging.basicConfig(level=logging.INFO)
 TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
-SUPPORT = os.getenv("SUPPORT_USERNAME", "shrstore_support").lstrip("@")
+SUPPORT = os.getenv("SUPPORT_USERNAME", "SHRincko").lstrip("@")
 DATABASE_PATH = os.getenv("DATABASE_PATH", "referrals.db")
 
 if not TOKEN:
@@ -70,7 +70,8 @@ def make_banner():
 def main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⭐ Купить Stars", callback_data="catalog")],
-        [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")]
+        [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")],
+        [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{SUPPORT}")]
     ])
 
 
