@@ -81,8 +81,8 @@ def main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⭐ Купить Stars", callback_data="catalog")],
         [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")],
-        [InlineKeyboardButton(text="👤 Мой профиль", callback_data="profile")],
-        [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{SUPPORT}")]
+        [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{SUPPORT}")],
+        [InlineKeyboardButton(text="👤 Мой профиль", callback_data="profile")]
     ])
 
 
