@@ -33,6 +33,9 @@ def init_db():
                 first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        columns = [row[1] for row in db.execute("PRAGMA table_info(users)").fetchall()]
+        if "balance" not in columns:
+            db.execute("ALTER TABLE users ADD COLUMN balance REAL NOT NULL DEFAULT 0")
         db.execute("CREATE INDEX IF NOT EXISTS idx_users_inviter ON users(inviter_id)")
 
 
@@ -60,13 +63,13 @@ def referral_count(user_id: int) -> int:
         return row[0]
 
 
-def user_registration_date(user_id: int):
+def user_balance(user_id: int) -> float:
     with sqlite3.connect(DATABASE_PATH) as db:
         row = db.execute(
-            "SELECT first_seen FROM users WHERE user_id = ?",
+            "SELECT balance FROM users WHERE user_id = ?",
             (user_id,)
         ).fetchone()
-        return row[0] if row else None
+        return float(row[0]) if row else 0.0
 
 
 def make_banner():
@@ -173,16 +176,16 @@ async def profile(call: CallbackQuery):
     user = call.from_user
     register_user(user.id)
     username = f"@{escape(user.username)}" if user.username else "не указан"
-    full_name = escape(user.full_name)
-    registered = user_registration_date(user.id) or "неизвестно"
+    balance = user_balance(user.id)
     count = referral_count(user.id)
     text = (
         "👤 <b>Мой профиль SHRstore</b>\\n\\n"
-        f"👤 <b>{full_name}</b> | 🆔 <code>{user.id}</code> | 🔗 {username} | "
-        f"📅 {registered} | 👥 {count}"
+        f"👤 Ник: <b>{username}</b>\\n"
+        f"🆔 ID: <code>{user.id}</code>\\n"
+        f"💰 Баланс: <b>{balance:.2f} ₽</b>\\n"
+        f"👥 Приглашено: <b>{count}</b>"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")],
         [InlineKeyboardButton(text="⬅️ В главное меню", callback_data="home")]
     ])
     await call.message.edit_caption(caption=text, reply_markup=keyboard, parse_mode="HTML")
