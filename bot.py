@@ -3,6 +3,7 @@ import os
 import logging
 import base64
 import sqlite3
+from html import escape
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
@@ -59,6 +60,15 @@ def referral_count(user_id: int) -> int:
         return row[0]
 
 
+def user_registration_date(user_id: int):
+    with sqlite3.connect(DATABASE_PATH) as db:
+        row = db.execute(
+            "SELECT first_seen FROM users WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+        return row[0] if row else None
+
+
 def make_banner():
     source = os.path.join(os.path.dirname(__file__), "shrstore_banner.jpg.b64")
     with open(source, "r", encoding="ascii") as f:
@@ -71,6 +81,7 @@ def main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⭐ Купить Stars", callback_data="catalog")],
         [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")],
+        [InlineKeyboardButton(text="👤 Мой профиль", callback_data="profile")],
         [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{SUPPORT}")]
     ])
 
@@ -153,6 +164,32 @@ async def home(call: CallbackQuery):
 @dp.callback_query(F.data == "referrals")
 async def referrals(call: CallbackQuery):
     await referral_screen(call, call.from_user.id)
+
+
+
+
+@dp.callback_query(F.data == "profile")
+async def profile(call: CallbackQuery):
+    user = call.from_user
+    register_user(user.id)
+    username = f"@{escape(user.username)}" if user.username else "не указан"
+    full_name = escape(user.full_name)
+    registered = user_registration_date(user.id) or "неизвестно"
+    count = referral_count(user.id)
+    text = (
+        "👤 <b>Мой профиль SHRstore</b>\\n\\n"
+        f"🆔 Telegram ID: <code>{user.id}</code>\\n"
+        f"👤 Имя: <b>{full_name}</b>\\n"
+        f"🔗 Username: {username}\\n"
+        f"📅 Регистрация: <b>{registered}</b>\\n"
+        f"👥 Приглашено друзей: <b>{count}</b>"
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔗 Моя ссылка и рефералы", callback_data="referrals")],
+        [InlineKeyboardButton(text="⬅️ В главное меню", callback_data="home")]
+    ])
+    await call.message.edit_caption(caption=text, reply_markup=keyboard, parse_mode="HTML")
+    await call.answer()
 
 
 @dp.callback_query(F.data == "catalog")
